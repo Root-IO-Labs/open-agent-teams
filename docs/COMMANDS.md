@@ -95,7 +95,7 @@ Use `--force` to force-remove a worker without confirmations (e.g. when cleaning
 
 The `--push-to` flag is for iterating on existing PRs. Worker pushes to that branch instead of making a new one.
 
-By default workers use a native coding CLI when one is installed (`claude`, `cursor-agent`, or `codex`). Set `OAT_HARNESS=oat-agent` to keep the legacy runtime.
+By default workers use a native coding CLI when one is installed and logged in (`claude`, `cursor-agent`, or `codex`). A CLI that is present but logged out is skipped. Set `OAT_HARNESS=oat-agent` to keep the legacy runtime.
 
 ## Verification
 

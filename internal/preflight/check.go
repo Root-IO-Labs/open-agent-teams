@@ -314,24 +314,41 @@ func checkGhCLI() CheckResult {
 
 func checkNativeHarness() CheckResult {
 	detected := harness.Detect()
-	var present []string
+	var ready []string
+	var installedNotReady []string
 	for _, d := range detected {
+		if d.Ready {
+			ready = append(ready, d.Binary+" ("+d.Path+")")
+			continue
+		}
 		if d.Present {
-			present = append(present, d.Binary+" ("+d.Path+")")
+			installedNotReady = append(installedNotReady, d.Binary+": "+d.Reason)
 		}
 	}
-	if len(present) == 0 {
+	if len(ready) > 0 {
+		msg := strings.Join(ready, ", ")
+		if len(installedNotReady) > 0 {
+			msg += "; skipped " + strings.Join(installedNotReady, ", ")
+		}
+		return CheckResult{
+			Name:    "Native coding harness",
+			Status:  StatusOK,
+			Message: msg,
+		}
+	}
+	if len(installedNotReady) > 0 {
 		return CheckResult{
 			Name:    "Native coding harness",
 			Status:  StatusWarn,
-			Message: "no Claude Code, Cursor Agent, or Codex CLI on PATH",
-			Hint:    "Install claude, cursor-agent, or codex. Workers will fall back to oat-agent.",
+			Message: "installed but not ready: " + strings.Join(installedNotReady, ", "),
+			Hint:    "Log in with claude auth, cursor-agent login, or codex login. Workers will fall back to oat-agent.",
 		}
 	}
 	return CheckResult{
 		Name:    "Native coding harness",
-		Status:  StatusOK,
-		Message: strings.Join(present, ", "),
+		Status:  StatusWarn,
+		Message: "no Claude Code, Cursor Agent, or Codex CLI on PATH",
+		Hint:    "Install claude, cursor-agent, or codex. Workers will fall back to oat-agent.",
 	}
 }
 

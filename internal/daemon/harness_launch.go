@@ -60,7 +60,12 @@ func (d *Daemon) resolveAgentLaunch(
 	if task == "" {
 		task = promptContent
 	}
-	prompt := harness.WorkerPrompt(cfg.agentName, task)
+	var prompt string
+	if cfg.initialMessage != "" && !strings.HasPrefix(strings.TrimSpace(cfg.initialMessage), "Task:") {
+		prompt = harness.ContinuePrompt(cfg.agentName, cfg.initialMessage)
+	} else {
+		prompt = harness.WorkerPrompt(cfg.agentName, task)
+	}
 	if strings.TrimSpace(promptContent) != "" {
 		prompt += "\nWorker instructions:\n" + promptContent
 	}

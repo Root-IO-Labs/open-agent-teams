@@ -17,6 +17,22 @@ func stubLookPath(t *testing.T, present map[string]string) {
 		return "", os.ErrNotExist
 	}
 	t.Cleanup(func() { lookPath = orig })
+	stubAuth(t, nil)
+}
+
+func stubAuth(t *testing.T, ready map[Kind]bool) {
+	t.Helper()
+	orig := probeAuth
+	probeAuth = func(kind Kind, path string) (bool, string) {
+		if ready == nil {
+			return true, ""
+		}
+		if ready[kind] {
+			return true, ""
+		}
+		return false, string(kind) + " is not logged in"
+	}
+	t.Cleanup(func() { probeAuth = orig })
 }
 
 func TestParseKind(t *testing.T) {
@@ -66,6 +82,55 @@ func TestResolvePrefersClaude(t *testing.T) {
 	}
 	if detected.Path != "/usr/bin/claude" {
 		t.Fatalf("path = %q", detected.Path)
+	}
+}
+
+func TestResolveSkipsLoggedOutCLI(t *testing.T) {
+	stubLookPath(t, map[string]string{
+		"claude":       "/usr/bin/claude",
+		"cursor-agent": "/usr/bin/cursor-agent",
+	})
+	stubAuth(t, map[Kind]bool{KindCursor: true})
+	kind, detected, err := Resolve(KindAuto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind != KindCursor {
+		t.Fatalf("kind = %q, want cursor", kind)
+	}
+	if detected.Path != "/usr/bin/cursor-agent" {
+		t.Fatalf("path = %q", detected.Path)
+	}
+}
+
+func TestResolveForcedNotReady(t *testing.T) {
+	stubLookPath(t, map[string]string{"claude": "/usr/bin/claude"})
+	stubAuth(t, map[Kind]bool{})
+	_, _, err := Resolve(KindClaude)
+	if err == nil {
+		t.Fatal("expected not-ready error")
+	}
+}
+
+func TestModelForHarness(t *testing.T) {
+	if got := ModelForHarness(KindClaude, "anthropic:claude-sonnet-4-6"); got != "claude-sonnet-4-6" {
+		t.Fatalf("claude model = %q", got)
+	}
+	if got := ModelForHarness(KindClaude, "openai:gpt-5.5"); got != "" {
+		t.Fatalf("mismatched claude model = %q, want empty", got)
+	}
+	if got := ModelForHarness(KindCodex, "openai:gpt-5.5"); got != "gpt-5.5" {
+		t.Fatalf("codex model = %q", got)
+	}
+}
+
+func TestContinuePromptIncludesWakeReason(t *testing.T) {
+	got := ContinuePrompt("clever-fox", "CI failed on lint")
+	if !strings.Contains(got, "CI failed on lint") {
+		t.Fatalf("missing wake reason: %s", got)
+	}
+	if !strings.Contains(got, "clever-fox") {
+		t.Fatalf("missing agent name: %s", got)
 	}
 }
 
