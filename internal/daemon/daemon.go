@@ -33,6 +33,7 @@ import (
 	agent_pkg "github.com/Root-IO-Labs/open-agent-teams/pkg/agent"
 	backend_pkg "github.com/Root-IO-Labs/open-agent-teams/pkg/backend"
 	"github.com/Root-IO-Labs/open-agent-teams/pkg/config"
+	"github.com/Root-IO-Labs/open-agent-teams/pkg/harness"
 )
 
 // ─── Function index (approximate line numbers) ──────────────────
@@ -928,6 +929,12 @@ func (d *Daemon) checkAgentHealth() {
 			}
 
 			if !alive {
+				// Native CLI workers exit after a headless run. If the worker
+				// already entered dormancy, a dead process is expected.
+				if agent.Type == state.AgentTypeWorker && agent.IsDormant() {
+					continue
+				}
+
 				// Grace period: don't mark agents as dead if they were created
 				// within the last 5 minutes — covers slow startup, agent runtime
 				// initialization, and daemon restart PID staleness.
@@ -2158,6 +2165,7 @@ func (d *Daemon) handleStartWorker(req socket.Request) socket.Response {
 
 	task := getOptionalStringArg(req.Args, "task", "")
 	model := getOptionalStringArg(req.Args, "model", "")
+	harnessName := getOptionalStringArg(req.Args, "harness", "")
 	sessionID := getOptionalStringArg(req.Args, "session_id", "")
 	issueNumber := getOptionalStringArg(req.Args, "issue_number", "")
 	issueURL := getOptionalStringArg(req.Args, "issue_url", "")
@@ -2195,6 +2203,7 @@ func (d *Daemon) handleStartWorker(req socket.Request) socket.Response {
 		workDir:        worktreePath,
 		model:          model,
 		initialMessage: initialMessage,
+		harness:        harnessName,
 	}); err != nil {
 		return socket.ErrorResponse("failed to start worker: %v", err)
 	}
@@ -5042,6 +5051,9 @@ type agentStartConfig struct {
 	// Optional initial user message sent via -m. If set, this is used instead
 	// of sending the prompt text as the startup message.
 	initialMessage string
+	// harness is an optional worker runtime override: auto, claude, cursor,
+	// codex, or oat-agent. Empty means OAT_HARNESS or auto.
+	harness string
 }
 
 // startAgentWithConfig is the unified agent start function that handles all common logic
@@ -5148,30 +5160,8 @@ func (d *Daemon) startAgentWithConfig(repoName string, repo *state.Repository, c
 	var pid int
 
 	// Skip actual agent startup in test mode
+	var launchedHarness string
 	if os.Getenv("OAT_TEST_MODE") != "1" {
-		// Resolve oat-agent binary path
-		binaryPath, err := d.getAgentBinaryPath()
-		if err != nil {
-			return fmt.Errorf("failed to resolve agent binary: %w", err)
-		}
-
-		// Build env prefix so core agents get user secrets (shell profile + .env)
-		envPrefix := buildAgentEnvPrefix(d.paths, repoName)
-
-		// Build args for oat-agent CLI
-		args := []string{"--auto-approve"}
-
-		// Pass startup message via -m only when explicitly requested
-		// (e.g. worker task). System prompts are provided via AGENTS.md.
-		if cfg.initialMessage != "" {
-			args = append(args, "-m", cfg.initialMessage)
-		}
-
-		if resolvedModel != "" {
-			args = append(args, "-M", resolvedModel)
-		}
-		args = append(args, "--model-params", d.modelParamsJSON(resolvedModel))
-
 		// Determine log file path
 		isWorker := cfg.agentType == state.AgentTypeWorker || cfg.agentType == state.AgentTypeReview || cfg.agentType == state.AgentTypeVerification
 		logFile := d.paths.AgentLogFile(repoName, cfg.agentName, isWorker)
@@ -5185,6 +5175,15 @@ func (d *Daemon) startAgentWithConfig(repoName string, repo *state.Repository, c
 				promptContent = string(data)
 			}
 		}
+
+		binaryPath, args, selectedHarness, launchErr := d.resolveAgentLaunch(cfg, resolvedModel, promptContent)
+		if launchErr != nil {
+			return fmt.Errorf("failed to resolve agent runtime: %w", launchErr)
+		}
+		launchedHarness = selectedHarness
+
+		// Build env prefix so core agents get user secrets (shell profile + .env)
+		envPrefix := buildAgentEnvPrefix(d.paths, repoName)
 
 		// Start agent via backend (handles window creation, command, PID, output capture)
 		envVars := []string{fmt.Sprintf("OAT_AGENT_NAME=%s", cfg.agentName)}
@@ -5230,6 +5229,7 @@ func (d *Daemon) startAgentWithConfig(repoName string, repo *state.Repository, c
 		RoutingDecisionReason: routingDecisionReason,
 		RoutingCandidates:     routingCandidates,
 		RoutingAllowlist:      append([]string(nil), repo.AllowedWorkerModels...),
+		Harness:               launchedHarness,
 		PromptSystemHash:      routing.HashPromptText(spawnSystemPromptContent),
 		PromptSystemTokens:    routing.EstimateTokens(spawnSystemPromptContent),
 		PromptUserHash:        routing.HashPromptText(taskTextForHash),
@@ -5634,23 +5634,6 @@ func (d *Daemon) restartAgent(repoName, agentName string, agent state.Agent, rep
 		return fmt.Errorf("failed to regenerate prompt file: %w", err)
 	}
 
-	// Resolve agent binary path
-	binaryPath, err := d.getAgentBinaryPath()
-	if err != nil {
-		return fmt.Errorf("failed to resolve agent binary: %w", err)
-	}
-
-	// Build args for oat-agent CLI
-	args := []string{"--auto-approve"}
-	if hasHistory {
-		args = append(args, "--resume", agent.SessionID)
-	} else {
-		// Send system prompt as initial message for fresh starts
-		if data, readErr := os.ReadFile(promptFile); readErr == nil && len(data) > 0 {
-			args = append(args, "-m", string(data))
-		}
-	}
-
 	// Validate model on restart (prevents switching to an ineligible model).
 	//
 	// On validation failure we try harder than the previous "fallback to
@@ -5680,22 +5663,44 @@ func (d *Daemon) restartAgent(repoName, agentName string, agent state.Agent, rep
 			resolvedModel = resolveAgentModel(agent, repo)
 		}
 	}
-	if resolvedModel != "" {
-		args = append(args, "-M", resolvedModel)
+
+	var promptContent string
+	if data, readErr := os.ReadFile(promptFile); readErr == nil {
+		promptContent = string(data)
 	}
-	args = append(args, "--model-params", d.modelParamsJSON(resolvedModel))
+
+	restartMessage := promptContent
+	if agent.Type == state.AgentTypeWorker && agent.LastWakeReason != "" {
+		restartMessage = agent.LastWakeReason
+	} else if hasHistory && agent.Type != state.AgentTypeWorker {
+		restartMessage = ""
+	}
+
+	binaryPath, args, selectedHarness, launchErr := d.resolveAgentLaunch(agentStartConfig{
+		agentName:      agentName,
+		agentType:      agent.Type,
+		promptFile:     promptFile,
+		workDir:        agent.WorktreePath,
+		model:          resolvedModel,
+		initialMessage: restartMessage,
+		harness:        agent.Harness,
+	}, resolvedModel, promptContent)
+	if launchErr != nil {
+		return fmt.Errorf("failed to resolve agent runtime: %w", launchErr)
+	}
+	if selectedHarness == string(harness.KindOATAgent) && hasHistory {
+		args = []string{"--auto-approve", "--resume", agent.SessionID}
+		if resolvedModel != "" {
+			args = append(args, "-M", resolvedModel)
+		}
+		args = append(args, "--model-params", d.modelParamsJSON(resolvedModel))
+	}
 
 	envPrefix := buildAgentEnvPrefix(d.paths, repoName)
 	isWorker := agent.Type == state.AgentTypeWorker || agent.Type == state.AgentTypeReview || agent.Type == state.AgentTypeVerification
 	logFile := d.paths.AgentLogFile(repoName, agentName, isWorker)
 	logDir := filepath.Dir(logFile)
 	_ = os.MkdirAll(logDir, 0755)
-
-	// Read prompt content for InitialPrompt
-	var promptContent string
-	if data, readErr := os.ReadFile(promptFile); readErr == nil {
-		promptContent = string(data)
-	}
 
 	// Restart via backend
 	envVars := []string{fmt.Sprintf("OAT_AGENT_NAME=%s", agentName)}
@@ -5955,7 +5960,7 @@ func isAgentProcess(pid int) bool {
 		return false
 	}
 	cmdLine := strings.ToLower(strings.TrimSpace(string(output)))
-	return strings.Contains(cmdLine, "oat-agent")
+	return harness.CommandLineMatches(cmdLine)
 }
 
 // appendToSliceMap appends a value to a slice in a map, initializing the slice if needed.

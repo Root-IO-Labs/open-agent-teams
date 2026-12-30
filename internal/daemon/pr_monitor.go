@@ -645,8 +645,19 @@ func (d *Daemon) wakeWorker(repoName, agentName string, agent state.Agent, messa
 	if repo == nil {
 		return
 	}
+	if updated, ok := d.state.GetAgent(repoName, agentName); ok {
+		agent = updated
+	}
 
-	if err := d.backend.SendMessage(d.ctx, repo.SessionName, agent.WindowName, message); err != nil {
+	alive := agent.PID > 0 && isProcessAlive(agent.PID) && isAgentProcess(agent.PID)
+	native := agent.Harness != "" && agent.Harness != "oat-agent"
+	if native && !alive {
+		if err := d.restartAgent(repoName, agentName, agent, repo); err != nil {
+			d.logger.Error("Failed to relaunch worker %s/%s after wake: %v", repoName, agentName, err)
+		} else {
+			d.logger.Info("Relaunched worker %s/%s for wake: %s", repoName, agentName, message)
+		}
+	} else if err := d.backend.SendMessage(d.ctx, repo.SessionName, agent.WindowName, message); err != nil {
 		d.logger.Error("Failed to send PR notification to worker %s/%s: %v", repoName, agentName, err)
 	} else {
 		d.logger.Info("Woke worker %s/%s: %s", repoName, agentName, message)

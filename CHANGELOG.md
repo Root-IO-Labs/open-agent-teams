@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-_No changes yet._
+### Added
+
+- Native coding harness workers: `oat worker create` can launch Claude Code, Cursor Agent, or Codex headless in the worker worktree. Selection is `--harness` or `OAT_HARNESS` (`auto`, `claude`, `cursor`, `codex`, `oat-agent`). `auto` prefers an installed native CLI and falls back to `oat-agent`.
+- `oat doctor` reports whether a native coding harness is on PATH.
 
 ## [0.1.0] - 2026-05-06
 

@@ -59,6 +59,7 @@ import (
 	"syscall"
 
 	"github.com/Root-IO-Labs/open-agent-teams/pkg/config"
+	"github.com/Root-IO-Labs/open-agent-teams/pkg/harness"
 )
 
 // Status is the outcome of a single preflight check.
@@ -140,6 +141,7 @@ func Run(paths *config.Paths) []CheckResult {
 		checkPython(),
 		checkGhCLI(),
 		checkOatAgent(),
+		checkNativeHarness(),
 		checkLLMKey(paths),
 		checkOatDir(paths),
 		checkDaemon(paths),
@@ -307,6 +309,29 @@ func checkGhCLI() CheckResult {
 		Name:    "GitHub CLI",
 		Status:  StatusOK,
 		Message: "installed and authenticated",
+	}
+}
+
+func checkNativeHarness() CheckResult {
+	detected := harness.Detect()
+	var present []string
+	for _, d := range detected {
+		if d.Present {
+			present = append(present, d.Binary+" ("+d.Path+")")
+		}
+	}
+	if len(present) == 0 {
+		return CheckResult{
+			Name:    "Native coding harness",
+			Status:  StatusWarn,
+			Message: "no Claude Code, Cursor Agent, or Codex CLI on PATH",
+			Hint:    "Install claude, cursor-agent, or codex. Workers will fall back to oat-agent.",
+		}
+	}
+	return CheckResult{
+		Name:    "Native coding harness",
+		Status:  StatusOK,
+		Message: strings.Join(present, ", "),
 	}
 }
 

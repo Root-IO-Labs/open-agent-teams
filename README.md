@@ -280,6 +280,8 @@ See [Monitoring token usage and cache efficiency](docs/ADVANCED_USAGE.md#monitor
 
 ## What Makes OAT Different
 
+**Native coding harnesses** — Workers launch Claude Code, Cursor Agent, or Codex when those CLIs are installed. `oat-agent` remains the fallback. Override with `--harness` or `OAT_HARNESS`.
+
 **Any model, any provider** — 17+ LLM providers out of the box. Set a default per-repo, override per-worker. Mix Claude for complex refactors with GPT for quick fixes. Add custom providers via `config.toml`. See [Supported Providers](docs/SUPPORTED_LLM_PROVIDERS.md).
 
 **Cost-aware model routing (opt-in)** — `OAT_ROUTING_V1=1` classifies tasks (simple / standard / complex) and picks the cheapest eligible model that meets the floor; `OAT_ROUTER_VERSION=v2` adds local-history bias from `~/.oat/routing-history.jsonl`. Inspect with `oat routing report` and preview a pick with `oat routing route --task "..."`. History is local-only by default; control sharing with `oat routing privacy`. Full reference: [docs/COMMANDS.md → Model Routing](docs/COMMANDS.md#model-routing).
