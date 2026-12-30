@@ -524,6 +524,7 @@ func TestRun_ReturnsAllChecksInOrder(t *testing.T) {
 		"Python runtime",
 		"GitHub CLI",
 		"oat-agent binary",
+		"Native coding harness",
 		"LLM API key",
 		"~/.oat directory",
 		"Daemon",

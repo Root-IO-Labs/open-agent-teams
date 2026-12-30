@@ -59,6 +59,7 @@ import (
 	"syscall"
 
 	"github.com/Root-IO-Labs/open-agent-teams/pkg/config"
+	"github.com/Root-IO-Labs/open-agent-teams/pkg/harness"
 )
 
 // Status is the outcome of a single preflight check.
@@ -140,6 +141,7 @@ func Run(paths *config.Paths) []CheckResult {
 		checkPython(),
 		checkGhCLI(),
 		checkOatAgent(),
+		checkNativeHarness(),
 		checkLLMKey(paths),
 		checkOatDir(paths),
 		checkDaemon(paths),
@@ -307,6 +309,46 @@ func checkGhCLI() CheckResult {
 		Name:    "GitHub CLI",
 		Status:  StatusOK,
 		Message: "installed and authenticated",
+	}
+}
+
+func checkNativeHarness() CheckResult {
+	detected := harness.Detect()
+	var ready []string
+	var installedNotReady []string
+	for _, d := range detected {
+		if d.Ready {
+			ready = append(ready, d.Binary+" ("+d.Path+")")
+			continue
+		}
+		if d.Present {
+			installedNotReady = append(installedNotReady, d.Binary+": "+d.Reason)
+		}
+	}
+	if len(ready) > 0 {
+		msg := strings.Join(ready, ", ")
+		if len(installedNotReady) > 0 {
+			msg += "; skipped " + strings.Join(installedNotReady, ", ")
+		}
+		return CheckResult{
+			Name:    "Native coding harness",
+			Status:  StatusOK,
+			Message: msg,
+		}
+	}
+	if len(installedNotReady) > 0 {
+		return CheckResult{
+			Name:    "Native coding harness",
+			Status:  StatusWarn,
+			Message: "installed but not ready: " + strings.Join(installedNotReady, ", "),
+			Hint:    "Log in with claude auth, cursor-agent login, or codex login. Workers will fall back to oat-agent.",
+		}
+	}
+	return CheckResult{
+		Name:    "Native coding harness",
+		Status:  StatusWarn,
+		Message: "no Claude Code, Cursor Agent, or Codex CLI on PATH",
+		Hint:    "Install claude, cursor-agent, or codex. Workers will fall back to oat-agent.",
 	}
 }
 

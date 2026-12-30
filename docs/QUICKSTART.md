@@ -8,7 +8,7 @@ If you already have Go 1.25+, Python 3.11+, `uv`, `git`, and `gh` installed and 
 
 ```bash
 ./scripts/install.sh                                # build + install oat and oat-agent
-oat doctor                                          # confirm your setup; 7 checks, read-only
+oat doctor                                          # confirm your setup; 8 checks, read-only
 oat start                                           # start the background daemon
 oat init https://github.com/<your-org>/<your-repo>  # register a repo (creates supervisor + merge-queue)
 oat ui                                              # launch the dashboard; press ? for help

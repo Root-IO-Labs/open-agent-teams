@@ -85,6 +85,7 @@ Workers do the grunt work. Give them a task, they make a PR.
 oat worker create "task description"        # Spawn a worker
 oat worker create "task" --branch feature   # Start from a specific branch
 oat worker create "task" --model gpt-5.2    # Override repo model for this worker
+oat worker create "task" --harness claude   # Force Claude Code, Cursor, Codex, or oat-agent
 oat worker create "Fix tests" --branch origin/work/fox --push-to work/fox  # Iterate on existing PR
 oat worker list                      # Who's working?
 oat worker rm <name> [--force]      # Remove worker (alias: `remove`); --force skips confirmations
@@ -93,6 +94,8 @@ oat worker rm <name> [--force]      # Remove worker (alias: `remove`); --force s
 Use `--force` to force-remove a worker without confirmations (e.g. when cleaning up a stuck worker after ensuring work is preserved). `oat work` works too. We're flexible.
 
 The `--push-to` flag is for iterating on existing PRs. Worker pushes to that branch instead of making a new one.
+
+By default workers use a native coding CLI when one is installed and logged in (`claude`, `cursor-agent`, or `codex`). A CLI that is present but logged out is skipped. Set `OAT_HARNESS=oat-agent` to keep the legacy runtime.
 
 ## Verification
 

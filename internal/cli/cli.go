@@ -585,7 +585,7 @@ func (c *CLI) registerCommands() {
 	workerCmd.Subcommands["create"] = &Command{
 		Name:        "create",
 		Description: "Create a worker agent to handle a coding task",
-		Usage:       "oat worker create <task description>\n\nExamples:\n  oat worker create \"Add unit tests for auth module\"\n  oat worker create \"Fix login bug\" --issue 42\n  oat worker create \"Refactor database layer\" --model claude-opus-4-6",
+		Usage:       "oat worker create <task description> [--harness auto|claude|cursor|codex|oat-agent]\n\nExamples:\n  oat worker create \"Add unit tests for auth module\"\n  oat worker create \"Fix login bug\" --issue 42\n  oat worker create \"Refactor database layer\" --harness claude",
 		Run:         c.createWorker,
 	}
 
@@ -3057,6 +3057,7 @@ func (c *CLI) createWorker(args []string) error {
 	// Optional --issue and --issue-url for issue-tied tasks
 	// Parse --model flag (overrides repo default)
 	model := flags["model"]
+	harnessName := flags["harness"]
 
 	// Parse --max-tokens flag (token budget, 0 = unlimited)
 	var maxTokens int64
@@ -3262,6 +3263,9 @@ func (c *CLI) createWorker(args []string) error {
 		}
 		if model != "" {
 			startArgs["model"] = model
+		}
+		if harnessName != "" {
+			startArgs["harness"] = harnessName
 		}
 		if maxTokens > 0 {
 			startArgs["max_tokens_budget"] = maxTokens

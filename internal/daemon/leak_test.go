@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"os"
 	"testing"
 
 	"go.uber.org/goleak"
@@ -25,6 +26,12 @@ import (
 // test-cleanup gap; ignore at the daemon-package boundary here and track
 // the real fix under a separate goleak-in-pkg/backend follow-up.
 func TestMain(m *testing.M) {
+	// Unit tests keep the legacy oat-agent runtime unless a test opts in.
+	// Otherwise auto-detect would launch a real Claude/Cursor CLI on
+	// developer machines and leak sidecar/output-watcher goroutines.
+	if os.Getenv("OAT_HARNESS") == "" {
+		_ = os.Setenv("OAT_HARNESS", "oat-agent")
+	}
 	goleak.VerifyTestMain(m,
 		goleak.IgnoreAnyFunction("github.com/Root-IO-Labs/open-agent-teams/pkg/backend.(*DirectBackend).StartAgent.func2"),
 		goleak.IgnoreAnyFunction("github.com/Root-IO-Labs/open-agent-teams/pkg/backend.(*DirectBackend).StartAgent.func3"),
